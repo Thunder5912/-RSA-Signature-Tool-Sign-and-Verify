@@ -1,0 +1,234 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>RSA Signature Simulator (Exam Study Tool)</title>
+    <style>
+        body {
+            font-family: system-ui, -apple-system, sans-serif;
+            max-width: 800px;
+            margin: 2rem auto;
+            padding: 0 1rem;
+            background-color: #f4f4f9;
+            color: #333;
+        }
+        .step-card {
+            background: white;
+            padding: 1.5rem;
+            border-radius: 8px;
+            box-shadow: 0 4px 6px rgba(0,0,0,0.1);
+            margin-bottom: 1.5rem;
+            border-left: 5px solid #4CAF50;
+        }
+        .step-card h2 {
+            margin-top: 0;
+            color: #2e7d32;
+        }
+        .exam-note {
+            background: #e3f2fd;
+            padding: 0.8rem;
+            border-radius: 4px;
+            font-size: 0.9rem;
+            margin-bottom: 1rem;
+            border-left: 3px solid #1976d2;
+            color: #0d47a1;
+        }
+        textarea {
+            width: 100%;
+            height: 80px;
+            margin: 0.5rem 0;
+            padding: 0.5rem;
+            font-family: monospace;
+            border: 1px solid #ccc;
+            border-radius: 4px;
+            box-sizing: border-box;
+            resize: vertical;
+        }
+        button {
+            background-color: #2196F3;
+            color: white;
+            border: none;
+            padding: 0.8rem 1.2rem;
+            border-radius: 4px;
+            cursor: pointer;
+            font-weight: bold;
+            font-size: 1rem;
+        }
+        button:hover { background-color: #1976D2; }
+        .result-box {
+            margin-top: 1rem;
+            padding: 1rem;
+            border-radius: 4px;
+            font-weight: bold;
+            text-align: center;
+        }
+        .success { background-color: #c8e6c9; color: #2e7d32; border: 1px solid #a5d6a7; }
+        .error { background-color: #ffcdd2; color: #c62828; border: 1px solid #ef9a9a; }
+        .readonly { background-color: #f5f5f5; color: #666; }
+    </style>
+</head>
+<body>
+
+    <h1>RSA Digital Signature Simulator</h1>
+
+    <div class="step-card">
+        <h2>Step 1: Key Generation</h2>
+        <div class="exam-note">
+            <strong>Exam Note (Asymmetric Cryptography):</strong> You are generating a matched pair. The <strong>Private Key</strong> is kept secret to create the signature. The <strong>Public Key</strong> is shared with the world to verify the signature.
+        </div>
+        <button onclick="generateKeys()">Generate RSA Key Pair</button>
+        <p id="keyStatus"></p>
+        
+        <label>Public Key (Share this):</label>
+        <textarea id="pubKeyDisplay" class="readonly" readonly placeholder="Waiting for key generation..."></textarea>
+        
+        <label>Private Key (Keep secret):</label>
+        <textarea id="privKeyDisplay" class="readonly" readonly placeholder="Waiting for key generation..."></textarea>
+    </div>
+
+    <div class="step-card" style="border-left-color: #2196F3;">
+        <h2 style="color: #1976D2;">Step 2: Sign the Document (Sender)</h2>
+        <div class="exam-note">
+            <strong>Exam Note (Authentication):</strong> Behind the scenes, the computer hashes this document and encrypts the hash with your Private Key. This proves YOU wrote it.
+        </div>
+        <label>Original Document Text:</label>
+        <textarea id="docToSign">Pay Bob $100.00 from my account.</textarea>
+        <button onclick="signDocument()">Sign Document</button>
+        
+        <br><br>
+        <label>Resulting Digital Signature (Base64):</label>
+        <textarea id="signatureDisplay" class="readonly" readonly placeholder="Signature will appear here..."></textarea>
+    </div>
+
+    <div class="step-card" style="border-left-color: #FF9800;">
+        <h2 style="color: #E65100;">Step 3: Verification & Tampering (Receiver)</h2>
+        <div class="exam-note">
+            <strong>Exam Note (Integrity):</strong> Try changing a single letter or number in the document below before verifying. The receiver hashes this text and compares it to your decrypted signature. The avalanche effect means a 1-character change breaks the match.
+        </div>
+        <label>Received Document Text (Try altering this!):</label>
+        <textarea id="docToVerify" placeholder="Sign a document first..."></textarea>
+        <button onclick="verifySignature()" style="background-color: #FF9800;">Verify Signature</button>
+        
+        <div id="verifyResult" class="result-box" style="display: none;"></div>
+    </div>
+
+    <script>
+        let privateKey = null;
+        let publicKey = null;
+        let signatureBuffer = null;
+
+        // Utility: Convert ArrayBuffer to Base64 string for display
+        function arrayBufferToBase64(buffer) {
+            let binary = '';
+            const bytes = new Uint8Array(buffer);
+            for (let i = 0; i < bytes.byteLength; i++) {
+                binary += String.fromCharCode(bytes[i]);
+            }
+            return window.btoa(binary);
+        }
+
+        // STEP 1: Generate RSA Keys
+        async function generateKeys() {
+            try {
+                const keyPair = await window.crypto.subtle.generateKey(
+                    {
+                        name: "RSASSA-PKCS1-v1_5",
+                        modulusLength: 2048,
+                        publicExponent: new Uint8Array([1, 0, 1]),
+                        hash: "SHA-256",
+                    },
+                    true,
+                    ["sign", "verify"]
+                );
+                
+                privateKey = keyPair.privateKey;
+                publicKey = keyPair.publicKey;
+
+                // Export keys just to show them in the UI visually
+                const exportedPubKey = await window.crypto.subtle.exportKey("spki", publicKey);
+                const exportedPrivKey = await window.crypto.subtle.exportKey("pkcs8", privateKey);
+                
+                document.getElementById('pubKeyDisplay').value = arrayBufferToBase64(exportedPubKey);
+                document.getElementById('privKeyDisplay').value = arrayBufferToBase64(exportedPrivKey);
+                
+                document.getElementById('keyStatus').innerHTML = "✅ <strong>Keys generated successfully!</strong>";
+                document.getElementById('keyStatus').style.color = "green";
+                
+                // Clear previous signatures
+                signatureBuffer = null;
+                document.getElementById('signatureDisplay').value = '';
+                document.getElementById('verifyResult').style.display = 'none';
+
+            } catch (e) {
+                alert("Error generating keys: " + e.message);
+            }
+        }
+
+        // STEP 2: Sign Document
+        async function signDocument() {
+            if (!privateKey) {
+                alert("Please generate a key pair first!");
+                return;
+            }
+
+            const text = document.getElementById('docToSign').value;
+            const encoder = new TextEncoder();
+            const data = encoder.encode(text);
+
+            try {
+                // The API handles the Hashing (SHA-256) and Encrypting with Private Key automatically
+                signatureBuffer = await window.crypto.subtle.sign(
+                    "RSASSA-PKCS1-v1_5",
+                    privateKey,
+                    data
+                );
+
+                document.getElementById('signatureDisplay').value = arrayBufferToBase64(signatureBuffer);
+                
+                // Copy the text to the verification step to simulate sending it
+                document.getElementById('docToVerify').value = text;
+                document.getElementById('verifyResult').style.display = 'none';
+                
+            } catch (e) {
+                alert("Error signing document: " + e.message);
+            }
+        }
+
+        // STEP 3: Verify Signature
+        async function verifySignature() {
+            if (!publicKey || !signatureBuffer) {
+                alert("Please generate keys and sign a document first!");
+                return;
+            }
+
+            const receivedText = document.getElementById('docToVerify').value;
+            const encoder = new TextEncoder();
+            const receivedData = encoder.encode(receivedText);
+
+            try {
+                // The API decrypts the signature with the Public Key, hashes the receivedText, and compares them
+                const isValid = await window.crypto.subtle.verify(
+                    "RSASSA-PKCS1-v1_5",
+                    publicKey,
+                    signatureBuffer,
+                    receivedData
+                );
+
+                const resultBox = document.getElementById('verifyResult');
+                resultBox.style.display = 'block';
+
+                if (isValid) {
+                    resultBox.className = 'result-box success';
+                    resultBox.innerHTML = "✅ VERIFICATION SUCCESSFUL<br><span style='font-weight:normal; font-size: 0.9em'>The hashes match. The document is authentic and has not been altered.</span>";
+                } else {
+                    resultBox.className = 'result-box error';
+                    resultBox.innerHTML = "❌ VERIFICATION FAILED<br><span style='font-weight:normal; font-size: 0.9em'>The hashes do not match. The document was tampered with after it was signed!</span>";
+                }
+            } catch (e) {
+                alert("Error verifying signature: " + e.message);
+            }
+        }
+    </script>
+</body>
+</html>
